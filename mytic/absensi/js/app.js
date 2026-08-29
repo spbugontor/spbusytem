@@ -554,7 +554,13 @@ $('btn-clock-out').addEventListener('click', async () => {
 // ==========================================
 // MODALS
 // ==========================================
-$('modal-close').addEventListener('click', () => $('modal-overlay').classList.remove('active'));
+$('modal-close').addEventListener('click', () => {
+  $('modal-overlay').classList.remove('active');
+  if (document.querySelector('#view-employee.active')) {
+    showView('view-select');
+    currentEmployee = null;
+  }
+});
 $('detail-close').addEventListener('click', () => $('detail-overlay').classList.remove('active'));
 $('photo-close').addEventListener('click', () => $('photo-overlay').classList.remove('active'));
 $('confirm-ok').addEventListener('click', () => {
