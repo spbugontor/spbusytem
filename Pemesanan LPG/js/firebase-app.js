@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-app.js";
-import { getDatabase, ref, onValue, set, push, remove, update } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-database.js";
+import { getDatabase, ref, onValue, set, push, remove, update, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-database.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
 
 /**
@@ -37,7 +37,13 @@ let pendingPermDeleteId = null;
 let pendingPermDeleteName = '';
 let isAdmin = false;
 let inactivityTimer = null;
+let serverTimeOffset = 0;
+let cooldownModalTimer = null;
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000; // 30 Menit
+
+function getServerNow() {
+  return Date.now() + serverTimeOffset;
+}
 
 // Format Tanggal Hari Ini (YYYY-MM-DD)
 function getTodayString() {
@@ -63,6 +69,7 @@ function init() {
     if (isAdmin) {
       document.getElementById('page-order').classList.remove('active');
       document.getElementById('page-admin').classList.add('active');
+      hidePwaInstallBanner();
       switchAdminSection('dashboard');
       resetInactivityTimer(); // Mulai timer 30 menit
     } else {
@@ -71,6 +78,11 @@ function init() {
       if (inactivityTimer) clearTimeout(inactivityTimer);
     }
     updateAllUI();
+  });
+
+  // REALTIME LISTENER: Offset Waktu Server Firebase
+  onValue(ref(db, '.info/serverTimeOffset'), (snapshot) => {
+    serverTimeOffset = snapshot.val() || 0;
   });
 
   // REALTIME LISTENER: Pengaturan
@@ -123,7 +135,7 @@ function renderSampahList() {
   if (!container) return;
 
   const trashedOrders = orders.filter(o => o.is_deleted);
-  
+
   if (trashedOrders.length === 0) {
     container.innerHTML =
       '<div class="empty-state"><div class="empty-state-icon">🗑️</div>' +
@@ -133,12 +145,12 @@ function renderSampahList() {
 
   container.innerHTML = trashedOrders.map(o => {
     return '<div class="admin-order-card" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px;">' +
-    '<div><div style="font-weight: 700; color: var(--text);">' + esc(o.nama) + '</div>' +
-    '<div style="font-size: 12px; color: var(--text-secondary);">KK: ' + esc(o.kk) + ' | NIK: ' + esc(o.nik) + '</div></div>' +
-    '<div style="display: flex; gap: 8px;">' +
-    '<button class="btn btn-success-sm" onclick="onRestoreOrder(\'' + o.id + '\')">Pulihkan</button>' +
-    '<button class="btn btn-danger-sm" onclick="onPermanentDeleteOrder(\'' + o.id + '\', \'' + esc(o.nama) + '\')">Hapus Permanen</button>' +
-    '</div></div>';
+      '<div><div style="font-weight: 700; color: var(--text);">' + esc(o.nama) + '</div>' +
+      '<div style="font-size: 12px; color: var(--text-secondary);">KK: ' + esc(o.kk) + ' | NIK: ' + esc(o.nik) + '</div></div>' +
+      '<div style="display: flex; gap: 8px;">' +
+      '<button class="btn btn-success-sm" onclick="onRestoreOrder(\'' + o.id + '\')">Pulihkan</button>' +
+      '<button class="btn btn-danger-sm" onclick="onPermanentDeleteOrder(\'' + o.id + '\', \'' + esc(o.nama) + '\')">Hapus Permanen</button>' +
+      '</div></div>';
   }).join('');
 }
 
@@ -311,7 +323,7 @@ function renderAdminList() {
   const search = (document.getElementById('admin-search') || {}).value || '';
   const query = search.toLowerCase();
 
-  const filtered = getTodayOrders().filter(o => 
+  const filtered = getTodayOrders().filter(o =>
     (o.nama || '').toLowerCase().includes(query) ||
     (o.kk || '').includes(query) ||
     (o.nik || '').includes(query)
@@ -336,22 +348,22 @@ function renderAdminList() {
     const badgeHtml = gender ? `<span class="nik-badge ${gender === 'Pria' ? 'nik-badge-male' : 'nik-badge-female'}">${gender === 'Pria' ? '👨 Pria' : '👩 Wanita'}${age ? `, ${age}th` : ''}</span>` : '';
 
     return '<div class="admin-order-card item-enter">' +
-    '<div class="admin-order-header">' +
-    '<span class="admin-order-name">' + esc(o.nama) + ' ' + badgeHtml + '</span>' +
-    '<span class="badge ' + (o.sudah_bayar ? 'badge-success' : 'badge-warning') + '">' +
-    (o.sudah_bayar ? '✓ Lunas' + (o.waktu_bayar ? ` (${o.waktu_bayar})` : '') : 'Belum') +
-    '</span></div>' +
-    '<div class="admin-order-details">' +
-    '<span class="admin-order-detail"><strong>KK:</strong> ' + esc(o.kk) + '</span>' +
-    '<span class="admin-order-detail"><strong>NIK:</strong> ' + esc(o.nik) + (o.tanggal_lahir ? ` (${o.tanggal_lahir})` : (parsed.isValid ? ` (${parsed.tglFormatted})` : '')) + '</span>' +
-    '</div>' +
-    '<div class="admin-order-actions">' +
-    (o.sudah_bayar
-      ? '<button class="btn btn-success-sm" onclick="onMarkPaid(\'' + o.id + '\')">✓ Lunas (Ubah)</button>'
-      : '<button class="btn btn-warning-sm" onclick="onMarkPaid(\'' + o.id + '\')">Tandai Bayar</button>'
-    ) +
-    '<button class="btn btn-danger-sm" onclick="onDeleteOrder(\'' + o.id + '\', \'' + esc(o.nama) + '\')">Hapus</button>' +
-    '</div></div>';
+      '<div class="admin-order-header">' +
+      '<span class="admin-order-name">' + esc(o.nama) + ' ' + badgeHtml + '</span>' +
+      '<span class="badge ' + (o.sudah_bayar ? 'badge-success' : 'badge-warning') + '">' +
+      (o.sudah_bayar ? '✓ Lunas' + (o.waktu_bayar ? ` (${o.waktu_bayar})` : '') : 'Belum') +
+      '</span></div>' +
+      '<div class="admin-order-details">' +
+      '<span class="admin-order-detail"><strong>KK:</strong> ' + esc(o.kk) + '</span>' +
+      '<span class="admin-order-detail"><strong>NIK:</strong> ' + esc(o.nik) + (o.tanggal_lahir ? ` (${o.tanggal_lahir})` : (parsed.isValid ? ` (${parsed.tglFormatted})` : '')) + '</span>' +
+      '</div>' +
+      '<div class="admin-order-actions">' +
+      (o.sudah_bayar
+        ? '<button class="btn btn-success-sm" onclick="onMarkPaid(\'' + o.id + '\')">✓ Lunas (Ubah)</button>'
+        : '<button class="btn btn-warning-sm" onclick="onMarkPaid(\'' + o.id + '\')">Tandai Bayar</button>'
+      ) +
+      '<button class="btn btn-danger-sm" onclick="onDeleteOrder(\'' + o.id + '\', \'' + esc(o.nama) + '\')">Hapus</button>' +
+      '</div></div>';
   };
 
   if (unpaid.length === 0) {
@@ -394,13 +406,13 @@ function renderLaporanList() {
     const g = groups[date];
     return '<div class="admin-order-card item-enter" onclick="openLaporanDetail(\'' + date + '\')" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; cursor: pointer;">' +
       '<div>' +
-        '<div style="font-weight: 600; font-size: 14px; margin-bottom: 4px;">' + esc(date) + '</div>' +
-        '<div style="font-size: 12px; color: var(--text-secondary);">' + g.count + ' Tabung Terjual</div>' +
+      '<div style="font-weight: 600; font-size: 14px; margin-bottom: 4px;">' + esc(date) + '</div>' +
+      '<div style="font-size: 12px; color: var(--text-secondary);">' + g.count + ' Tabung Terjual</div>' +
       '</div>' +
       '<div style="font-weight: 700; color: var(--success);">' +
-        'Rp ' + g.revenue.toLocaleString('id-ID') +
+      'Rp ' + g.revenue.toLocaleString('id-ID') +
       '</div>' +
-    '</div>';
+      '</div>';
   }).join('');
 }
 
@@ -412,6 +424,12 @@ function populateSettingsUI() {
   if (el('set-kuota')) el('set-kuota').value = settings.kuota || '';
   if (el('set-harga')) el('set-harga').value = settings.harga || '';
   if (el('set-max-kk')) el('set-max-kk').value = settings.max_per_kk || '2';
+  if (el('set-jeda-kk')) {
+    el('set-jeda-kk').value =
+      settings.jeda_kk_menit !== undefined && settings.jeda_kk_menit !== null
+        ? settings.jeda_kk_menit
+        : '5';
+  }
 }
 
 // ─────────────────────────────────────────────
@@ -493,20 +511,20 @@ function setupEventListeners() {
       if (['input', 'textarea', 'select', 'button', 'a'].includes(targetTag) || e.target.closest('input, textarea, select, button, a')) {
         return;
       }
-      
+
       const touchEndX = e.changedTouches[0].screenX;
       const touchEndY = e.changedTouches[0].screenY;
       const diffX = touchEndX - touchStartX;
       const diffY = touchEndY - touchStartY;
-      
+
       if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 60) {
         const activeNav = document.querySelector('.nav-item.active');
         if (!activeNav) return;
-        
+
         const currentSection = activeNav.dataset.section;
         const currentIndex = sections.indexOf(currentSection);
         if (currentIndex === -1) return;
-        
+
         if (diffX < 0) {
           if (currentIndex < sections.length - 1) {
             switchAdminSection(sections[currentIndex + 1]);
@@ -549,7 +567,7 @@ function setupEventListeners() {
   // Admin Actions
   on('btn-cancel-paid', 'click', () => { hideModal('modal-verify-payment'); pendingPaymentId = null; });
   on('btn-confirm-paid', 'click', handleConfirmPaid);
-  
+
   on('btn-edit-order', 'click', () => {
     hideModal('modal-verify-payment');
     const o = orders.find(x => x.id === pendingPaymentId);
@@ -565,7 +583,7 @@ function setupEventListeners() {
 
   on('btn-delete-yes', 'click', handleConfirmDelete);
   on('btn-delete-no', 'click', () => { hideModal('modal-delete-confirm'); pendingDeleteId = null; });
-  
+
   on('btn-permanent-delete-yes', 'click', handlePermanentDeleteConfirm);
   on('btn-permanent-delete-no', 'click', () => { hideModal('modal-permanent-delete-confirm'); pendingPermDeleteId = null; });
 
@@ -583,48 +601,63 @@ function setupEventListeners() {
   on('btn-success-ok', 'click', () => hideModal('modal-success'));
   on('btn-duplicate-ok', 'click', () => hideModal('modal-duplicate'));
   on('btn-underage-ok', 'click', () => hideModal('modal-underage'));
+  on('btn-cooldown-ok', 'click', () => hideModal('modal-cooldown'));
 
-  // PWA Install Handlers
+  // PWA Install Corner Banner Handlers
   on('btn-pwa-install-action', 'click', handlePwaInstallAction);
+  on('btn-pwa-banner-close', 'click', dismissPwaInstallBanner);
   initPwaInstallPrompt();
 }
 
 let deferredInstallPrompt = null;
+const PWA_DISMISSED_KEY = 'pwa_install_dismissed_date';
+
+function isPwaDismissedToday() {
+  return (
+    localStorage.getItem(PWA_DISMISSED_KEY) === getTodayString() ||
+    sessionStorage.getItem('pwa_install_dismissed') === 'true'
+  );
+}
+
+function showPwaInstallBanner() {
+  const banner = document.getElementById('pwa-install-banner');
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+  if (!banner || isAdmin || isStandalone || isPwaDismissedToday()) return;
+  banner.classList.add('show');
+  banner.setAttribute('aria-hidden', 'false');
+}
+
+function hidePwaInstallBanner() {
+  const banner = document.getElementById('pwa-install-banner');
+  if (!banner) return;
+  banner.classList.remove('show');
+  banner.setAttribute('aria-hidden', 'true');
+}
+
+function dismissPwaInstallBanner() {
+  hidePwaInstallBanner();
+  localStorage.setItem(PWA_DISMISSED_KEY, getTodayString());
+  sessionStorage.setItem('pwa_install_dismissed', 'true');
+}
 
 function initPwaInstallPrompt() {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
-    
-    // Auto show install modal after 2 seconds if not installed or dismissed in this session
+
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
-    if (!isStandalone && !sessionStorage.getItem('pwa_install_dismissed')) {
+    if (!isStandalone && !isAdmin && !isPwaDismissedToday()) {
       setTimeout(() => {
-        openPwaInstallModal();
-      }, 2000);
+        showPwaInstallBanner();
+      }, 1500);
     }
   });
 
   window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
+    hidePwaInstallBanner();
     toast('Aplikasi LPG 3 KG berhasil dipasang!', 'success');
   });
-}
-
-function openPwaInstallModal() {
-  const isIos = /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
-  const iosInstructions = document.getElementById('pwa-ios-instructions');
-  const installActionBtn = document.getElementById('btn-pwa-install-action');
-
-  if (isIos && !deferredInstallPrompt) {
-    if (iosInstructions) iosInstructions.style.display = 'block';
-    if (installActionBtn) installActionBtn.style.display = 'none';
-  } else {
-    if (iosInstructions) iosInstructions.style.display = 'none';
-    if (installActionBtn) installActionBtn.style.display = 'inline-flex';
-  }
-
-  showModal('modal-pwa-install');
 }
 
 async function handlePwaInstallAction() {
@@ -633,13 +666,15 @@ async function handlePwaInstallAction() {
     const { outcome } = await deferredInstallPrompt.userChoice;
     if (outcome === 'accepted') {
       toast('Aplikasi sedang dipasang ke HP Anda...', 'success');
+      hidePwaInstallBanner();
+    } else {
+      dismissPwaInstallBanner();
     }
     deferredInstallPrompt = null;
   } else {
-    toast('Untuk memasang: Buka menu browser lalu pilih "Instal Aplikasi" / "Tambahkan ke Layar Utama"', 'info');
+    toast('Buka menu browser lalu pilih "Instal Aplikasi" / "Tambahkan ke Layar Utama"', 'info');
+    dismissPwaInstallBanner();
   }
-  hideModal('modal-pwa-install');
-  sessionStorage.setItem('pwa_install_dismissed', 'true');
 }
 
 function switchAdminSection(sectionId) {
@@ -714,9 +749,20 @@ async function handleOrderSubmit(e) {
     showModal('modal-duplicate'); return;
   }
   const maxKK = parseInt(settings.max_per_kk) || 2;
-  const kkCount = todayOrders.filter(o => o.kk === kk).length;
-  if (kkCount >= maxKK) {
+  const kkOrders = todayOrders.filter(o => o.kk === kk);
+  if (kkOrders.length >= maxKK) {
     showModal('modal-duplicate'); return;
+  }
+
+  // Jeda pemesanan per KK (diatur dari Pengaturan Admin)
+  const cooldownMinutes = getKKCooldownMinutes();
+  if (cooldownMinutes > 0 && kkOrders.length > 0) {
+    const lastOrderTs = Math.max(...kkOrders.map(getOrderTimestamp));
+    const unlockAtMs = lastOrderTs + (cooldownMinutes * 60 * 1000);
+    if (lastOrderTs > 0 && unlockAtMs > getServerNow()) {
+      showCooldownModal(unlockAtMs);
+      return;
+    }
   }
 
   const btn = document.getElementById('btn-submit');
@@ -736,7 +782,8 @@ async function handleOrderSubmit(e) {
       jumlah: 1,
       sudah_bayar: false,
       tanggal: getTodayString(),
-      waktu: new Date().toLocaleTimeString('id-ID')
+      waktu: new Date().toLocaleTimeString('id-ID'),
+      created_at: serverTimestamp()
     });
 
     document.getElementById('order-form').reset();
@@ -864,12 +911,16 @@ async function handleSaveSettings(e) {
   const btn = e.target.querySelector('button[type="submit"]');
   btn.disabled = true; btn.innerHTML = '<span class="spinner spinner-white"></span> Menyimpan...';
 
+  const jedaRaw = parseInt(document.getElementById('set-jeda-kk').value, 10);
+  const jedaMenit = isNaN(jedaRaw) || jedaRaw < 0 ? 0 : jedaRaw;
+
   const data = {
     tanggal_buka: document.getElementById('set-tanggal').value,
     jam_buka: document.getElementById('set-jam').value,
     kuota: parseInt(document.getElementById('set-kuota').value) || 0,
     harga: parseInt(document.getElementById('set-harga').value) || 0,
-    max_per_kk: parseInt(document.getElementById('set-max-kk').value) || 2
+    max_per_kk: parseInt(document.getElementById('set-max-kk').value) || 2,
+    jeda_kk_menit: jedaMenit
   };
 
   try {
@@ -941,16 +992,16 @@ function handleExportPDF() {
 
   // Create a temporary element to hold the report HTML
   const element = document.createElement('div');
-  
+
   let tableRows = todayOrders.map((o, idx) => {
     const status = o.sudah_bayar ? "Lunas" : "Belum Bayar";
     const statusStyle = o.sudah_bayar ? "background-color: #DEF7EC; color: #03543F; border: 1px solid #86EFAC;" : "background-color: #FDE8E8; color: #9B1C1C; border: 1px solid #FCA5A5;";
-    
+
     const parsed = parseNIK(o.nik || '');
     const jk = parsed.isValid ? (parsed.gender === 'Pria' ? 'L' : 'P') : '-';
-    const tglLahir = parsed.isValid ? `${String(parsed.day).padStart(2,'0')}/${String(parsed.month).padStart(2,'0')}/${parsed.year}` : '-';
+    const tglLahir = parsed.isValid ? `${String(parsed.day).padStart(2, '0')}/${String(parsed.month).padStart(2, '0')}/${parsed.year}` : '-';
     const ttl = o.tempat_lahir ? `${esc(o.tempat_lahir)}, ${tglLahir}` : tglLahir;
-    
+
     return `
       <tr style="page-break-inside: avoid; break-inside: avoid;">
         <td style="text-align: center; border: 1px solid #D1D5DB; padding: 8px 10px; font-size: 11px;">${idx + 1}</td>
@@ -999,12 +1050,12 @@ function handleExportPDF() {
   `;
 
   const opt = {
-    margin:       10,
-    filename:     `Rekap_Pemesanan_LPG_${getTodayString()}.pdf`,
-    image:        { type: 'jpeg', quality: 1.0 },
-    html2canvas:  { scale: 4, useCORS: true, letterRendering: true },
-    jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' },
-    pagebreak:    { mode: 'css', avoid: 'tr' }
+    margin: 10,
+    filename: `Rekap_Pemesanan_LPG_${getTodayString()}.pdf`,
+    image: { type: 'jpeg', quality: 1.0 },
+    html2canvas: { scale: 4, useCORS: true, letterRendering: true },
+    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+    pagebreak: { mode: 'css', avoid: 'tr' }
   };
 
   // Generate and download PDF
@@ -1037,8 +1088,8 @@ function handleExportExcel() {
       const status = o.sudah_bayar ? "Lunas" : "Belum Bayar";
       const parsed = parseNIK(o.nik || '');
       const jk = parsed.isValid ? (parsed.gender === 'Pria' ? 'L' : 'P') : '-';
-      const tglLahir = parsed.isValid 
-        ? `${String(parsed.day).padStart(2, '0')} ${namaBulan[parsed.month - 1]} ${parsed.year}` 
+      const tglLahir = parsed.isValid
+        ? `${String(parsed.day).padStart(2, '0')} ${namaBulan[parsed.month - 1]} ${parsed.year}`
         : (o.tanggal_lahir || '-');
       const ttl = o.tempat_lahir ? `${o.tempat_lahir}, ${tglLahir}` : tglLahir;
 
@@ -1091,11 +1142,11 @@ function handleExportExcel() {
     const status = o.sudah_bayar ? "Lunas" : "Belum Bayar";
     const parsed = parseNIK(o.nik || '');
     const jk = parsed.isValid ? (parsed.gender === 'Pria' ? 'L' : 'P') : '-';
-    const tglLahir = parsed.isValid 
-      ? `${String(parsed.day).padStart(2, '0')} ${namaBulan[parsed.month - 1]} ${parsed.year}` 
+    const tglLahir = parsed.isValid
+      ? `${String(parsed.day).padStart(2, '0')} ${namaBulan[parsed.month - 1]} ${parsed.year}`
       : (o.tanggal_lahir || '-');
     const ttl = o.tempat_lahir ? `${o.tempat_lahir}, ${tglLahir}` : tglLahir;
-    csvContent += `${idx + 1};"${(o.nama||'').replace(/"/g, '""')}";${jk};"${ttl.replace(/"/g, '""')}";'${o.kk||''}';'${o.nik||''}';${status}\r\n`;
+    csvContent += `${idx + 1};"${(o.nama || '').replace(/"/g, '""')}";${jk};"${ttl.replace(/"/g, '""')}";'${o.kk || ''}';'${o.nik || ''}';${status}\r\n`;
   });
   const blob = new Blob(["\ufeff" + csvContent], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement("a");
@@ -1171,7 +1222,63 @@ function on(id, event, handler) {
 }
 
 function showModal(id) { const el = document.getElementById(id); if (el) el.classList.add('show'); }
-function hideModal(id) { const el = document.getElementById(id); if (el) el.classList.remove('show'); }
+function hideModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.remove('show');
+  if (id === 'modal-cooldown' && cooldownModalTimer) {
+    clearInterval(cooldownModalTimer);
+    cooldownModalTimer = null;
+  }
+}
+
+function getKKCooldownMinutes() {
+  if (settings.jeda_kk_menit !== undefined && settings.jeda_kk_menit !== null) {
+    const parsed = parseInt(settings.jeda_kk_menit, 10);
+    return isNaN(parsed) || parsed < 0 ? 0 : parsed;
+  }
+  return 5;
+}
+
+function getOrderTimestamp(order) {
+  if (typeof order.created_at === 'number' && !isNaN(order.created_at)) {
+    return order.created_at;
+  }
+  if (order.tanggal && order.waktu) {
+    const normalizedTime = String(order.waktu).replace(/\./g, ':');
+    const parsed = new Date(`${order.tanggal}T${normalizedTime}`);
+    if (!isNaN(parsed.getTime())) return parsed.getTime();
+  }
+  return 0;
+}
+
+function formatDurationId(totalSeconds) {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  if (mins > 0 && secs > 0) return `${mins} menit ${secs} detik`;
+  if (mins > 0) return `${mins} menit`;
+  return `${secs} detik`;
+}
+
+function showCooldownModal(unlockAtMs) {
+  if (cooldownModalTimer) clearInterval(cooldownModalTimer);
+
+  const textEl = document.getElementById('cooldown-remaining-text');
+  const renderRemaining = () => {
+    const remainingSec = Math.ceil((unlockAtMs - getServerNow()) / 1000);
+    if (!textEl) return;
+    if (remainingSec <= 0) {
+      textEl.textContent = '0 detik (sudah bisa memesan sekarang)';
+      clearInterval(cooldownModalTimer);
+      cooldownModalTimer = null;
+      return;
+    }
+    textEl.textContent = formatDurationId(remainingSec);
+  };
+
+  renderRemaining();
+  cooldownModalTimer = setInterval(renderRemaining, 1000);
+  showModal('modal-cooldown');
+}
 
 function showLoader(show) {
   const loader = document.getElementById('page-loader');
@@ -1239,7 +1346,7 @@ window.onMarkPaid = (id) => {
   setText('verify-nik', o.nik);
 
   const parsed = parseNIK(o.nik || '');
-  const tglLahir = parsed.isValid ? `${String(parsed.day).padStart(2,'0')}/${String(parsed.month).padStart(2,'0')}/${parsed.year}` : '-';
+  const tglLahir = parsed.isValid ? `${String(parsed.day).padStart(2, '0')}/${String(parsed.month).padStart(2, '0')}/${parsed.year}` : '-';
   const ttl = o.tempat_lahir ? `${esc(o.tempat_lahir)}, ${tglLahir}` : tglLahir;
   setText('verify-ttl', ttl);
 
@@ -1291,7 +1398,7 @@ window.openLaporanDetail = (date) => {
   const paidOrders = orders.filter(o => o.sudah_bayar && (o.tanggal_bayar || o.tanggal || "Data Lama") === date);
   const body = document.getElementById('modal-laporan-body');
   document.getElementById('modal-laporan-title').textContent = 'Rincian Penjualan ' + date;
-  
+
   if (paidOrders.length === 0) {
     body.innerHTML = '<div class="empty-state">Data tidak ditemukan</div>';
   } else {
@@ -1313,7 +1420,7 @@ window.openLaporanDetail = (date) => {
       </div>
     `).join('');
   }
-  
+
   showModal('modal-laporan-detail');
 };
 

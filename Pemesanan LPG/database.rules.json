@@ -1,9 +1,5 @@
 {
   "rules": {
-
-    // ==========================================
-    // RULES UNTUK SISTEM PEMESANAN LPG LAMA
-    // ==========================================
     "settings": {
       ".read": true,
       ".write": true
@@ -25,10 +21,6 @@
         }
       }
     },
-
-    // ==========================================
-    // RULES UNTUK SISTEM MyTIC (Karyawan)
-    // ==========================================
     "users": { ".read": true, ".write": true },
     "positions": { ".read": true, ".write": true },
     "leave_types": { ".read": true, ".write": true },
@@ -40,15 +32,7 @@
     "ratings": { ".read": true, ".write": true },
     "pin_history": { ".read": true, ".write": true },
     "internal_chats": { ".read": true, ".write": true },
-
-    // ==========================================
-    // RULES UNTUK SISTEM ABSENSI KARYAWAN
-    // ==========================================
     "absensi": { ".read": true, ".write": true },
-
-    // ==========================================
-    // RULES UNTUK SISTEM CEKLIS SOP KARYAWAN
-    // ==========================================
     "ceklissop": { ".read": true, ".write": true }
   }
 }

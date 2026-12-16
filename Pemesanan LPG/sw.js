@@ -1,8 +1,8 @@
-const CACHE_NAME = 'lpg3kg-pwa-v1';
+const CACHE_NAME = 'lpg3kg-pwa-v2';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './css/style.css?v=7',
+  './css/style.css?v=8',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

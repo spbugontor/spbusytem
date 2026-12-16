@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+﻿@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
 :root {
   /* Default Theme: Orange Corporate */
@@ -1088,8 +1088,8 @@ html.dark-mode .modal-content h5 {
 html.dark-mode .login-screen {
   background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
 }
- 
- 
+
+
 
 /* ==========================================
    PREMIUM COLORFUL RATING SYSTEM

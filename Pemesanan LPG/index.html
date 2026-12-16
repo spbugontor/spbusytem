@@ -22,7 +22,7 @@
   <link rel="icon" type="image/png" href="icons/icon-192.png">
 
   <!-- CSS -->
-  <link rel="stylesheet" href="css/style.css?v=7">
+  <link rel="stylesheet" href="css/style.css?v=8">
 
   <!-- html2pdf.js library -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -424,9 +424,15 @@
                 </div>
               </div>
 
-              <div class="settings-group">
-                <label for="set-max-kk">Maksimal Tabung per KK / Hari</label>
-                <input id="set-max-kk" class="form-input" type="number" min="1">
+              <div class="settings-row">
+                <div class="settings-group">
+                  <label for="set-max-kk">Maksimal Tabung per KK / Hari</label>
+                  <input id="set-max-kk" class="form-input" type="number" min="1">
+                </div>
+                <div class="settings-group">
+                  <label for="set-jeda-kk">Jeda Pesan per KK (Menit)</label>
+                  <input id="set-jeda-kk" class="form-input" type="number" min="0" placeholder="Contoh: 5 (0 = tanpa jeda)">
+                </div>
               </div>
 
               <button type="submit" class="btn btn-primary">Simpan Pengaturan</button>
@@ -657,6 +663,28 @@
     </div>
   </div>
 
+  <!-- Cooldown Modal (Jeda Pemesanan per KK) -->
+  <div id="modal-cooldown" class="modal-overlay">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Mohon Tunggu Sebentar</h3>
+        <button class="modal-close" data-close-modal>×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-alert modal-alert-warning">
+          <strong>Jeda Pemesanan Per KK Aktif!</strong><br>
+          Nomor Kartu Keluarga (KK) ini baru saja melakukan pemesanan.
+        </div>
+        <p style="font-size: 13px; color: var(--text-secondary); margin-top: 12px; line-height: 1.6;">
+          Untuk pemerataan antrean, silakan tunggu <strong id="cooldown-remaining-text" style="color: var(--warning);">-</strong> lagi sebelum memesan kembali menggunakan KK ini.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cooldown-ok" class="btn btn-primary" data-close-modal>Mengerti</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Success Modal -->
   <div id="modal-success" class="modal-overlay">
     <div class="modal">
@@ -814,55 +842,19 @@
     </div>
   </div>
 
-  <!-- PWA Install Modal -->
-  <div id="modal-pwa-install" class="modal-overlay">
-    <div class="modal" style="max-width: 400px; text-align: center;">
-      <div class="modal-header" style="justify-content: flex-end; padding-bottom: 0; border-bottom: none;">
-        <button class="modal-close" data-close-modal>×</button>
-      </div>
-      <div class="modal-body" style="padding-top: 0;">
-        <div style="width: 72px; height: 72px; margin: 0 auto 14px; border-radius: 18px; overflow: hidden; box-shadow: 0 8px 24px rgba(13, 148, 136, 0.3);">
-          <img src="icons/icon-192.png" alt="LPG 3KG" style="width: 100%; height: 100%; object-fit: cover;">
-        </div>
-        <h3 style="font-size: 18px; font-weight: 700; color: var(--text); margin: 0 0 6px;">Pasang Aplikasi LPG 3 KG</h3>
-        <p style="font-size: 13px; color: var(--text-secondary); margin: 0 0 16px; line-height: 1.5;">
-          Pasang aplikasi di layar utama HP Anda agar pemesanan gas lebih cepat, mudah, dan tanpa repot buka browser.
-        </p>
-
-        <div style="background: var(--bg); border: 1px solid var(--border-light); border-radius: 12px; padding: 12px 14px; text-align: left; margin-bottom: 16px; font-size: 12.5px; color: var(--text);">
-          <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
-            <span style="font-size: 16px;">⚡</span>
-            <span>Akses instan dari menu layar utama HP</span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
-            <span style="font-size: 16px;">📱</span>
-            <span>Tampilan layar penuh seperti aplikasi resmi</span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 16px;">🚀</span>
-            <span>Ringan, cepat, dan hemat kuota</span>
-          </div>
-        </div>
-
-        <div id="pwa-ios-instructions" style="display: none; background: #FEF3C7; border: 1px solid #FCD34D; color: #92400E; border-radius: 10px; padding: 12px; font-size: 12px; text-align: left; margin-bottom: 16px; line-height: 1.5;">
-          <strong>Untuk iPhone / iPad (Safari):</strong><br>
-          1. Tap tombol <strong>Share</strong> (ikon kotak dengan panah ke atas 📤)<br>
-          2. Pilih <strong>Tambahkan ke Layar Utama</strong> (<em>Add to Home Screen</em> ➕)
-        </div>
-      </div>
-      <div class="modal-footer" style="flex-direction: column; gap: 8px;">
-        <button id="btn-pwa-install-action" class="btn btn-primary" style="width: 100%; justify-content: center; font-weight: 700; padding: 12px;">
-          📥 Pasang Sekarang
-        </button>
-        <button class="btn btn-ghost" data-close-modal style="width: 100%; justify-content: center; font-size: 13px;">
-          Nanti Saja
-        </button>
-      </div>
+  <!-- PWA Install Corner Banner (Non-blocking) -->
+  <div id="pwa-install-banner" class="pwa-install-banner" role="region" aria-label="Pasang Aplikasi" aria-hidden="true">
+    <img src="icons/icon-192.png" alt="LPG 3KG" class="pwa-banner-icon">
+    <div class="pwa-banner-text">
+      <div class="pwa-banner-title">Pasang LPG 3 KG</div>
+      <div class="pwa-banner-desc">Akses lebih cepat dari layar utama</div>
     </div>
+    <button id="btn-pwa-install-action" type="button" class="btn btn-primary pwa-banner-btn">Pasang</button>
+    <button id="btn-pwa-banner-close" type="button" class="pwa-banner-close" aria-label="Tutup" title="Tutup">×</button>
   </div>
 
   <!-- Scripts -->
-  <script type="module" src="js/firebase-app.js?v=2"></script>
+  <script type="module" src="js/firebase-app.js?v=3"></script>
 
   <!-- PWA Service Worker Registration -->
   <script>
