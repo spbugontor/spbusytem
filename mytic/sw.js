@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mytic-cache-v155';
+const CACHE_NAME = 'mytic-cache-v156';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
